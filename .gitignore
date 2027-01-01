@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.bak
+*.tmp
+dist/*.tmp
+dist/jodu-ims*
+.DS_Store
+tmp/
