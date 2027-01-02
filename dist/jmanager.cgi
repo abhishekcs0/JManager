@@ -38,7 +38,7 @@ our %PROFILE = (
 
 our %FEATURES = (
     pci_lock         => 1,
-    band_lock        => 1,
+    band_lock        => 0,   # Disabled by default for device safety (prevents unsafe NV/band lock writes)
     cell_scanner     => 1,
     sms              => 1,
     vowifi           => 1,
@@ -2074,7 +2074,7 @@ tbody tr:hover{background:rgba(255,255,255,.02)}
       </button>
       <button class="nav-item" data-tab="locks">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span>Band &amp; PCI Locking</span>
+        <span id="navLockLabel">PCI Cell Locking</span>
         <span class="nav-badge" id="navLockBadge">—</span>
       </button>
       <button class="nav-item" data-tab="scanner">
@@ -3097,7 +3097,19 @@ tbody tr:hover{background:rgba(255,255,255,.02)}
       const navShow = (tab, yes) => {
         document.querySelectorAll('.nav-item').forEach(b => { if (b.dataset.tab === tab) b.style.display = yes ? '' : 'none'; });
       };
-      navShow('locks', !!(f.pci_lock || f.band_lock));
+      const hasBandLock = f.band_lock !== false;
+      navShow('locks', !!(f.pci_lock || hasBandLock));
+      if ($('navLockLabel')) $('navLockLabel').textContent = hasBandLock ? 'Band & PCI Locking' : 'PCI Cell Locking';
+      if (typeof TAB_META !== 'undefined' && TAB_META.locks) {
+        TAB_META.locks = hasBandLock
+          ? ['Band & PCI Locking', 'Band & PCI Locking', 'Force specific NR5G tower PCI / ARFCN or restrict supported bands']
+          : ['PCI Cell Locking', '5G NR PCI Cell Locking', 'Force specific NR5G tower PCI & ARFCN (band locking disabled for device safety)'];
+        if (state.activeTab === 'locks') {
+          $('crumbTitle').textContent = TAB_META.locks[0];
+          $('pageTitle').textContent = TAB_META.locks[1];
+          $('pageSub').textContent = TAB_META.locks[2];
+        }
+      }
       navShow('scanner', f.cell_scanner !== false);
       navShow('sms', f.sms !== false);
       navShow('lanset', f.lan_settings !== false);
@@ -3107,7 +3119,8 @@ tbody tr:hover{background:rgba(255,255,255,.02)}
       navShow('sysmgmt', !!(f.scheduled_reboot || f.reboot || f.uninstall));
       navShow('guard', f.guard_status !== false);
       setShow('cardPciLock', f.pci_lock !== false);
-      setShow('cardBandLock', f.band_lock !== false);
+      if ($('cardPciLock')) $('cardPciLock').classList.toggle('span2', !hasBandLock);
+      setShow('cardBandLock', hasBandLock);
       setShow('cardTmReboot', f.scheduled_reboot !== false);
       setShow('btnLanRestart', f.lan_restart !== false);
       setShow('btnRebootOpen', f.reboot !== false);
@@ -3323,19 +3336,21 @@ tbody tr:hover{background:rgba(255,255,255,.02)}
       if (clock.band && clock.band !== '0') $('inBand').value = clock.band;
     }
 
-    const capBands = (bcap.nr5g_bands || '78').split(',').map(x => x.trim()).filter(Boolean).map(x => x.startsWith('n') ? x : 'n' + x);
-    const b5On = b5.enable === '1';
-    $('bandLockStatusPill').className = 'pill ' + (b5On ? 'ok' : 'warn');
-    $('bandLockStatusPill').textContent = b5On ? `Locked: ${b5.alig_NR_5G || b5.pref_NR_5G || 'custom'}` : 'Auto (Unlocked)';
-    $('bandCapNote').textContent = `Capability: ${capBands.join(', ')} · Active 5G pref: "${b5.alig_NR_5G || b5.pref_NR_5G || 'auto'}" (enable=${b5.enable ?? '0'}).`;
-    $('bandFailMsg').textContent = `Last band switch fail reason: ${bfail.reason || 'none'}`;
-    if (!$('nrBandBoxes').dataset.init) {
-      $('nrBandBoxes').dataset.init = '1';
-      const cur5 = new Set((b5.alig_NR_5G || b5.pref_NR_5G || '').split(',').map(x => x.trim()));
-      $('nrBandBoxes').innerHTML = capBands.map(b => `<label class="band-chk"><input type="checkbox" name="b5" value="${esc(b)}" ${cur5.has(b) ? 'checked' : ''}>${esc(b.toUpperCase())}</label>`).join('');
-      const cur4 = new Set((b4.alig_pref || b4.lte_pref || '').split(',').map(x => x.trim()));
-      const lteList = Array.isArray(dm.lte_bands) && dm.lte_bands.length ? dm.lte_bands : ['3','5','40'];
-      $('lteBandBoxes').innerHTML = lteList.map(b => `<label class="band-chk"><input type="checkbox" name="b4" value="${esc(b)}" ${cur4.has(b) ? 'checked' : ''}>LTE B${esc(b)}</label>`).join('');
+    if (feat.band_lock !== false) {
+      const capBands = (bcap.nr5g_bands || '78').split(',').map(x => x.trim()).filter(Boolean).map(x => x.startsWith('n') ? x : 'n' + x);
+      const b5On = b5.enable === '1';
+      $('bandLockStatusPill').className = 'pill ' + (b5On ? 'ok' : 'warn');
+      $('bandLockStatusPill').textContent = b5On ? `Locked: ${b5.alig_NR_5G || b5.pref_NR_5G || 'custom'}` : 'Auto (Unlocked)';
+      $('bandCapNote').textContent = `Capability: ${capBands.join(', ')} · Active 5G pref: "${b5.alig_NR_5G || b5.pref_NR_5G || 'auto'}" (enable=${b5.enable ?? '0'}).`;
+      $('bandFailMsg').textContent = `Last band switch fail reason: ${bfail.reason || 'none'}`;
+      if (!$('nrBandBoxes').dataset.init) {
+        $('nrBandBoxes').dataset.init = '1';
+        const cur5 = new Set((b5.alig_NR_5G || b5.pref_NR_5G || '').split(',').map(x => x.trim()));
+        $('nrBandBoxes').innerHTML = capBands.map(b => `<label class="band-chk"><input type="checkbox" name="b5" value="${esc(b)}" ${cur5.has(b) ? 'checked' : ''}>${esc(b.toUpperCase())}</label>`).join('');
+        const cur4 = new Set((b4.alig_pref || b4.lte_pref || '').split(',').map(x => x.trim()));
+        const lteList = Array.isArray(dm.lte_bands) && dm.lte_bands.length ? dm.lte_bands : ['3','5','40'];
+        $('lteBandBoxes').innerHTML = lteList.map(b => `<label class="band-chk"><input type="checkbox" name="b4" value="${esc(b)}" ${cur4.has(b) ? 'checked' : ''}>LTE B${esc(b)}</label>`).join('');
+      }
     }
 
     // Tab 5: WAN & Clients
@@ -3563,7 +3578,7 @@ tbody tr:hover{background:rgba(255,255,255,.02)}
   const TAB_META = {
     home:      ['Home', 'Dashboard', 'Real-time 5G NR SA telemetry, hardware thermals, and ODU management'],
     cellular:  ['Cellular Information', 'Cellular Information', '5G NR SA serving carrier, TX power, CA state & visible neighbors'],
-    locks:     ['Band & PCI Locking', 'Band & PCI Locking', 'Force specific NR5G tower PCI / ARFCN or restrict supported bands'],
+    locks:     ['PCI Cell Locking', '5G NR PCI Cell Locking', 'Force specific NR5G tower PCI & ARFCN (band locking disabled for device safety)'],
     scanner:   ['Cell Scanner', 'Cell Scanner & Alignment', 'Live RSRP/SINR peak tracker, audio aim tones & cell scan'],
     network:   ['WAN & Clients', 'WAN, Data Usage & Clients', 'Carrier IPv4/IPv6 sessions, usage counters & connected LAN devices'],
     sms:       ['SMS & VoWiFi', 'SMS Inbox & VoWiFi Calling', 'Send/receive VoWiFi & SIM SMS and manage LAN SIP calling credentials'],

@@ -18,7 +18,7 @@
 
 ### 5. Locked PCI caused loss of internet connection
 - Locking a PCI prevents automatic failover if that tower/sector goes down for maintenance.
-- Open the **Band & PCI Locking** tab and click **Unlock (Auto Cell Selection)**, or run over Telnet/ADB:
+- Open the **PCI Cell Locking** tab and click **Unlock (Auto Cell Selection)**, or run over Telnet/ADB:
   ```sh
   uci_restful -r /restful/lte/nr5g_cell_lock PUT '{"enable":"0","pci":"0","earfcn":"0","band":"78"}'
   ```

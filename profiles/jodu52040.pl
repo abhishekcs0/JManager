@@ -31,7 +31,7 @@ our %PROFILE = (
 
 our %FEATURES = (
     pci_lock         => 1,
-    band_lock        => 1,
+    band_lock        => 0,   # Disabled by default for device safety (prevents unsafe NV/band lock writes)
     cell_scanner     => 1,
     sms              => 1,
     vowifi           => 1,

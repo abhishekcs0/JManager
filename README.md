@@ -25,7 +25,7 @@
 
 **▶ Watch Full 1080p Showcase (74s with Ambient BGM):** [**YouTube (`1080p`)**](https://youtu.be/4R2J-PA2xiI) · [**Google Drive Mirror**](https://drive.google.com/file/d/1XloE2MtYzodDKVabF5_gxj9edZYBtm9s/view?usp=sharing)
 
-*Showcases mobile-first Light Mode default, Privacy Mask & Dark Mode comparison, outdoor Cell Scanner + Band/PCI Locking, hardware-offloaded Ookla Speedtest, native on-device VoWiFi Calling & SMS (`jodu-ims`), SoC thermals, LAN modes, dual-column desktop UI, and safe 1-click WebUI uninstall.*
+*Showcases mobile-first Light Mode default, Privacy Mask & Dark Mode comparison, outdoor Cell Scanner + PCI Locking, hardware-offloaded Ookla Speedtest, native on-device VoWiFi Calling & SMS (`jodu-ims`), SoC thermals, LAN modes, dual-column desktop UI, and safe 1-click WebUI uninstall.*
 
 ---
 
@@ -37,7 +37,7 @@
 - **5G Radio, Cell Scanner & Antenna Alignment:**
   - Live `RSRP`, `RSRQ`, `SINR`, `MIMO`, `MCS`, `CQI`, `BLER`, `NR-ARFCN`, `PCI`, and `CA` status.
   - Peak-hold alignment tracker with optional **Web Audio pitch tone** (`Beep`) for aiming outdoor CPEs.
-  - Neighbor cell table with one-click prefill into **Band & PCI Locking** (`5G NR` PCI/ARFCN lock and `5G`/`4G` band preferences).
+  - Neighbor cell table with one-click prefill into **PCI Cell Locking** (`5G NR` PCI/ARFCN lock; Band Locking is disabled by default via `band_lock => 0` in [`jodu52040.pl`](profiles/jodu52040.pl) for safety against modem bricking).
 - **Hardware-Offloaded Speedtest (No ODU CPU Bottleneck):**
   - **Ookla Pass-Through:** Automatically probes nearby `*.prod.hosts.ooklaserver.net:8080` HTTPS/CORS servers from your browser for a sustained **12s Download (6-stream)** + **12s Upload (4-stream HTTP/1.1)** test through the ODU's hardware NAT offload (avoiding the ~125 Mbps single-core ODU CPU ceiling).
   - **M-Lab NDT7 Fallback:** Built-in 10s `wss://` WebSocket download + upload test requiring **zero** binaries on the ODU.

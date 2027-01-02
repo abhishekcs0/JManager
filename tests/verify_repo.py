@@ -81,7 +81,7 @@ def dom_smoke(cgi_path: pathlib.Path) -> None:
             "lte_bands": ["3", "5", "40"],
         },
         "features": {
-            "pci_lock": True, "band_lock": True, "cell_scanner": True, "sms": True, "vowifi": True,
+            "pci_lock": True, "band_lock": False, "cell_scanner": True, "sms": True, "vowifi": True,
             "lan_settings": True, "lan_restart": True, "scheduled_reboot": True,
             "reboot": True, "uninstall": True, "speedtest": True, "thermals": True,
             "diagnostics": True, "guard_status": True, "boot_restore": True,
@@ -151,8 +151,12 @@ sb.window=sb;
   for(let i=0;i<6;i++) await new Promise(r=>setImmediate(r));
   assert(byId.get('smsInboxList').innerHTML.includes('IMS Hi'));
   sb.fetch = origFetch;
+  assert.strictEqual(byId.get('cardBandLock').style.display, 'none');
+  assert(byId.get('cardPciLock').classList.contains('span2'));
+  assert.strictEqual(byId.get('navLockLabel').textContent, 'PCI Cell Locking');
   mode='minimal';
   await sb.fetchData('all');
+  assert.strictEqual(nav.find(b=>b.dataset.tab==='locks').style.display, 'none');
   assert.strictEqual(nav.find(b=>b.dataset.tab==='guard').style.display, 'none');
   assert.strictEqual(nav.find(b=>b.dataset.tab==='lanset').style.display, 'none');
   assert.strictEqual(nav.find(b=>b.dataset.tab==='sms').style.display, 'none');
@@ -276,33 +280,46 @@ def ims_helper_smoke() -> None:
         # Exercise the exact embedded Perl boot_restore & boot_guard patchers against toolkit sample files
         br = td_p / "boot_restore.sh"
         br.write_text(
-            "#!/bin/sh\n# toolkit recovery\necho hi\n# 9. Ensure lighttpd CGI\ntouch /tmp/boot_restore_done\n",
+            "#!/bin/sh\n# toolkit recovery\necho hi\n"
+            "# 7. Root Telnet on port 23 (via busybox telnetd + tel_auth.pl) & backup :8023\n"
+            "if ! netstat -tlnp 2>/dev/null | grep ':23 ' | grep -q 'busybox'; then\n"
+            "  busybox telnetd -l /data/data_persist/tel_auth.pl -p 23 2>/dev/null\nfi\n"
+            "if ! netstat -tlnp 2>/dev/null | grep ':8023 ' | grep -q 'busybox'; then\n"
+            "  busybox telnetd -l /bin/sh -p 8023 2>/dev/null\nfi\n"
+            "# 8. Custom root SSH server on port 22\n"
+            "    /usr/sbin/sshd -f /data/data_persist/sshd/sshd_config\n"
+            "# 9. Ensure lighttpd CGI\ntouch /tmp/boot_restore_done\n",
             encoding="utf-8",
         )
         bg = td_p / "boot_guard.sh"
         bg.write_text(
-            "#!/bin/sh\nwhile true; do\n  NEED_RESTORE=0\n"
+            "#!/bin/sh\nTICK=0\nwhile true; do\n  NEED_RESTORE=0\n"
             "  if ! netstat -tln 2>/dev/null | grep -q ':8023 '; then\n    NEED_RESTORE=1\n  fi\n\n"
             '  if [ "$NEED_RESTORE" -eq 1 ]; then\n    sh /data/data_persist/boot_restore.sh\n  fi\n'
-            "  sleep 15\ndone\n",
+            '  if [ $((TICK % 2)) -eq 0 ]; then\n'
+            '    if echo "$T_STAT" | grep -q \'"Status":"ok"\'; then\n'
+            '      if false; then :; elif uci_restful -r /restful/engtool/ssh_enb GET 2>/dev/null | grep -q \'"enable":"0"\'; then\n'
+            '        uci_restful -r /restful/engtool/ssh_enb PUT \'{"enable":"1"}\' >/dev/null 2>&1\n'
+            "      fi\n    fi\n  fi\n  sleep 15\ndone\n",
             encoding="utf-8",
         )
 
-        # Extract the two `/usr/bin/perl -e '...'` blocks cleanly and run on mock files twice (idempotency!)
-        blocks = re.findall(r"/usr/bin/perl -e '(.*?)' \"\$B[RG]\"", hook_sh, flags=re.S)
-        assert len(blocks) == 2, f"Expected 2 perl blocks, got {len(blocks)}"
-        br_pl = blocks[0].replace("'\\''", "'")
-        bg_pl = blocks[1].replace("'\\''", "'")
+        # Extract the two `/usr/bin/perl - "$B[RG]" <<'EOF...'` heredocs and run twice (idempotency!)
+        m_br = re.search(r"/usr/bin/perl - \"\$BR\" <<'EOFPERL'\n(.*?)\nEOFPERL\n", hook_sh, flags=re.S)
+        m_bg = re.search(r"/usr/bin/perl - \"\$BG\" <<'EOFBG'\n(.*?)\nEOFBG\n", hook_sh, flags=re.S)
+        assert m_br and m_bg, "Expected EOFPERL and EOFBG heredocs in ims helper script"
+        br_pl, bg_pl = m_br.group(1), m_bg.group(1)
         for _ in range(2):
-            p1 = subprocess.run(["perl", "-e", br_pl, str(br)], capture_output=True, text=True)
+            p1 = subprocess.run(["perl", "-", str(br)], input=br_pl, capture_output=True, text=True)
             assert p1.returncode == 0, p1.stderr
-            p2 = subprocess.run(["perl", "-e", bg_pl, str(bg)], capture_output=True, text=True)
+            p2 = subprocess.run(["perl", "-", str(bg)], input=bg_pl, capture_output=True, text=True)
             assert p2.returncode == 0, p2.stderr
 
         br_txt = br.read_text(encoding="utf-8")
         bg_txt = bg.read_text(encoding="utf-8")
         assert br_txt.count("JM_BOOT_ELEVATED") == 2 and br_txt.count("/data/data_persist/ims/jodu-ims") == 4
-        assert bg_txt.count(":8781 ") == 1
+        assert "custom-telnetd23" in br_txt and "custom-telnetd8023" in br_txt and "custom-sshd" in br_txt
+        assert bg_txt.count(":8781 ") == 1 and bg_txt.count("sshd_config") == 1 and bg_txt.count("# CLAT_HEAL:") == 1
         assert subprocess.run(["sh", "-n", str(br)], capture_output=True).returncode == 0
         assert subprocess.run(["sh", "-n", str(bg)], capture_output=True).returncode == 0
     print("[+] IMS helper & boot-hook idempotency smoke test passed")
