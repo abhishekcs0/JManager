@@ -235,6 +235,31 @@ if [ -f "$BG" ]; then
     local $/; my $txt = <$in>; close $in;
     my $orig = $txt;
 
+    if ($txt !~ /JM_GUARD_ELEVATED/) {{
+      my $gelev = <<'GELEV';
+# Self-elevate into an independent systemd unit so lighttpd httpd_t caps never restrict watchdog checks
+CAP_CHECK=$(awk '/^CapEff:/{{print $2}}' /proc/self/status 2>/dev/null)
+SYSRUN=$(command -v systemd-run 2>/dev/null)
+if [ -n "$CAP_CHECK" ] && [ "${{JM_GUARD_ELEVATED:-0}}" != "1" ] && [ -n "$SYSRUN" ]; then
+  if ! perl -e 'exit((hex($ARGV[0]) & 0x200000) ? 0 : 1)' "$CAP_CHECK" 2>/dev/null; then
+    if ! systemctl is-active jodu-boot-guard >/dev/null 2>&1; then
+      systemctl reset-failed jodu-boot-guard 2>/dev/null || true
+      exec "$SYSRUN" --unit=jodu-boot-guard --property=Restart=always --property=RestartSec=10 --setenv=JM_GUARD_ELEVATED=1 /bin/sh "$0" "$@"
+    fi
+    exit 0
+  fi
+fi
+
+GELEV
+      if ($txt !~ s/^(echo \$\$ > "\$PIDF"\n)/$gelev$1/m) {{
+        $txt =~ s/^(\#\!\/bin\/sh[^\n]*\n(?:\#[^\n]*\n)*)/$1$gelev/s;
+      }}
+    }}
+
+    if ($txt =~ /netstat -tlnp[^;\n]*:23/) {{
+      $txt =~ s/^(\s*if )! netstat -tlnp 2>\/dev\/null \| grep ':23 ' \| grep -q 'busybox';( then\n)/${{1}}! netstat -tln 2>\/dev\/null | grep -q ':23 ' || ! ps w | grep -q '[b]usybox.*telnetd.*-p 23';$2/m;
+    }}
+
     if ($txt !~ /:8781 /) {{
       my $chk = "  elif [ -x /data/data_persist/ims/jodu-ims ] && ! netstat -tln 2>/dev/null | grep -q ':8781 '; then\n    NEED_RESTORE=1\n";
       $txt =~ s/(^\s*fi\s*\n\s*if \[ "\$NEED_RESTORE" -eq 1 \];)/$chk$1/m;
@@ -302,11 +327,15 @@ EOFBG
 )
   printf '%s\n' "$BG_OUT"
   if printf '%s\n' "$BG_OUT" | grep -q "BOOT_GUARD_UPDATED"; then
-    SETSID=$(command -v setsid 2>/dev/null || true)
-    if [ -n "$SETSID" ] && [ -f /tmp/boot_guard.pid ]; then
-      OLDPID=$(cat /tmp/boot_guard.pid 2>/dev/null || true)
-      [ -n "$OLDPID" ] && kill "$OLDPID" 2>/dev/null || true
-      "$SETSID" /bin/sh "$BG" </dev/null >/dev/null 2>&1 &
+    if [ -n "$SYSRUN" ] && systemctl is-active jodu-boot-guard >/dev/null 2>&1; then
+      systemctl restart jodu-boot-guard 2>/dev/null || true
+    else
+      SETSID=$(command -v setsid 2>/dev/null || true)
+      if [ -n "$SETSID" ] && [ -f /tmp/boot_guard.pid ]; then
+        OLDPID=$(cat /tmp/boot_guard.pid 2>/dev/null || true)
+        [ -n "$OLDPID" ] && kill "$OLDPID" 2>/dev/null || true
+        "$SETSID" /bin/sh "$BG" </dev/null >/dev/null 2>&1 &
+      fi
     fi
   fi
 fi

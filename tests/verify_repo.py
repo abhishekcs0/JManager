@@ -293,8 +293,9 @@ def ims_helper_smoke() -> None:
         )
         bg = td_p / "boot_guard.sh"
         bg.write_text(
-            "#!/bin/sh\nTICK=0\nwhile true; do\n  NEED_RESTORE=0\n"
-            "  if ! netstat -tln 2>/dev/null | grep -q ':8023 '; then\n    NEED_RESTORE=1\n  fi\n\n"
+            '#!/bin/sh\nPIDF=/tmp/boot_guard.pid\necho $$ > "$PIDF"\nTICK=0\nwhile true; do\n  NEED_RESTORE=0\n'
+            "  if ! netstat -tlnp 2>/dev/null | grep ':23 ' | grep -q 'busybox'; then\n    NEED_RESTORE=1\n"
+            "  elif ! netstat -tln 2>/dev/null | grep -q ':8023 '; then\n    NEED_RESTORE=1\n  fi\n\n"
             '  if [ "$NEED_RESTORE" -eq 1 ]; then\n    sh /data/data_persist/boot_restore.sh\n  fi\n'
             '  if [ $((TICK % 2)) -eq 0 ]; then\n'
             '    if echo "$T_STAT" | grep -q \'"Status":"ok"\'; then\n'
@@ -319,6 +320,7 @@ def ims_helper_smoke() -> None:
         bg_txt = bg.read_text(encoding="utf-8")
         assert br_txt.count("JM_BOOT_ELEVATED") == 2 and br_txt.count("/data/data_persist/ims/jodu-ims") == 4
         assert "custom-telnetd23" in br_txt and "custom-telnetd8023" in br_txt and "custom-sshd" in br_txt
+        assert "JM_GUARD_ELEVATED" in bg_txt and "jodu-boot-guard" in bg_txt and "netstat -tlnp" not in bg_txt
         assert bg_txt.count(":8781 ") == 1 and bg_txt.count("sshd_config") == 1 and bg_txt.count("# CLAT_HEAL:") == 1
         assert subprocess.run(["sh", "-n", str(br)], capture_output=True).returncode == 0
         assert subprocess.run(["sh", "-n", str(bg)], capture_output=True).returncode == 0
