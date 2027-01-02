@@ -123,7 +123,7 @@ SYSRUN=$(command -v systemd-run 2>/dev/null)
 # 1. Idempotently wire reboot persistence into boot_restore.sh & boot_guard.sh (if toolkit installed)
 BR=/data/data_persist/boot_restore.sh
 if [ -f "$BR" ]; then
-  /usr/bin/perl -e '
+  /usr/bin/perl - "$BR" <<'EOFPERL'
     use strict; use warnings;
     my $f = $ARGV[0];
     open my $in, "<", $f or exit 0;
@@ -131,12 +131,12 @@ if [ -f "$BR" ]; then
     my $orig = $txt;
 
     if ($txt !~ /JM_BOOT_ELEVATED/) {{
-      my $elev = <<'\''ELEV'\'';
+      my $elev = <<'ELEV';
 # Auto-elevate via systemd-run when invoked without CAP_SYS_ADMIN
-CAP_CHECK=$(awk '\''/^CapEff:/{{print $2}}'\'' /proc/self/status 2>/dev/null)
+CAP_CHECK=$(awk '/^CapEff:/{{print $2}}' /proc/self/status 2>/dev/null)
 SYSRUN=$(command -v systemd-run 2>/dev/null)
 if [ -n "$CAP_CHECK" ] && [ "${{JM_BOOT_ELEVATED:-0}}" != "1" ] && [ -n "$SYSRUN" ]; then
-  if ! perl -e '\''exit((hex($ARGV[0]) & 0x200000) ? 0 : 1)'\'' "$CAP_CHECK" 2>/dev/null; then
+  if ! perl -e 'exit((hex($ARGV[0]) & 0x200000) ? 0 : 1)' "$CAP_CHECK" 2>/dev/null; then
     exec "$SYSRUN" --unit="jodu-boot-restore-$$" --wait --setenv=JM_BOOT_ELEVATED=1 /bin/sh "$0" "$@"
   fi
 fi
@@ -144,16 +144,63 @@ ELEV
       $txt =~ s/^(\#\!\/bin\/sh[^\n]*\n(?:\#[^\n]*\n)*)/$1$elev/s;
     }}
 
+    if ($txt !~ /custom-telnetd23/) {{
+      my $s7 = <<'EOFS7';
+# 7. Root Telnet on port 23 (via busybox telnetd + tel_auth.pl) & backup :8023
+if netstat -tlnp 2>/dev/null | grep ':23 ' | grep -q 'xinetd'; then
+  uci_restful -r /restful/engtool/telnet_enb PUT '{{"enable":"0"}}' >/dev/null 2>&1
+  sleep 1
+fi
+SYSRUN=${{SYSRUN:-$(command -v systemd-run 2>/dev/null)}}
+if ! netstat -tlnp 2>/dev/null | grep ':23 ' | grep -q 'busybox'; then
+  if [ -x /data/data_persist/tel_auth.pl ]; then
+    if [ -n "$SYSRUN" ] && [ "$HAS_SYSADMIN" -eq 1 ]; then
+      systemctl reset-failed custom-telnetd23 2>/dev/null || true
+      systemctl stop custom-telnetd23 2>/dev/null || true
+      "$SYSRUN" --unit=custom-telnetd23 --property=Restart=always --property=RestartSec=5 --property=KillMode=process /bin/busybox telnetd -F -l /data/data_persist/tel_auth.pl -p 23 >/dev/null 2>&1
+    else
+      busybox telnetd -l /data/data_persist/tel_auth.pl -p 23 2>/dev/null
+    fi
+  fi
+fi
+if ! netstat -tlnp 2>/dev/null | grep ':8023 ' | grep -q 'busybox'; then
+  if [ -n "$SYSRUN" ] && [ "$HAS_SYSADMIN" -eq 1 ]; then
+    systemctl reset-failed custom-telnetd8023 2>/dev/null || true
+    systemctl stop custom-telnetd8023 2>/dev/null || true
+    "$SYSRUN" --unit=custom-telnetd8023 --property=Restart=always --property=RestartSec=5 --property=KillMode=process /bin/busybox telnetd -F -l /bin/sh -p 8023 >/dev/null 2>&1
+  else
+    busybox telnetd -l /bin/sh -p 8023 2>/dev/null
+  fi
+fi
+EOFS7
+      chomp $s7;
+      $txt =~ s/# 7\. Root Telnet on port 23.*?busybox telnetd -l \/bin\/sh -p 8023 2>\/dev\/null\nfi/$s7/s;
+    }}
+
+    if ($txt !~ /custom-sshd/) {{
+      my $sshd_blk = <<'EOFSSHD_SUP';
+    SYSRUN=${{SYSRUN:-$(command -v systemd-run 2>/dev/null)}}
+    if [ -n "$SYSRUN" ]; then
+      systemctl reset-failed custom-sshd 2>/dev/null || true
+      systemctl stop custom-sshd 2>/dev/null || true
+      "$SYSRUN" --unit=custom-sshd --property=Restart=always --property=RestartSec=5 /usr/sbin/sshd -D -f /data/data_persist/sshd/sshd_config >/dev/null 2>&1
+    else
+      /usr/sbin/sshd -f /data/data_persist/sshd/sshd_config
+    fi
+EOFSSHD_SUP
+      $txt =~ s/^\s*\/usr\/sbin\/sshd -f \/data\/data_persist\/sshd\/sshd_config\n/$sshd_blk/m;
+    }}
+
     if ($txt !~ /data_persist\/ims\/jodu-ims/) {{
-      my $blk = <<'\''IMSBLK'\'';
+      my $blk = <<'IMSBLK';
 # 8b. On-device VoWiFi IMS + LAN SIP daemon (/data/data_persist/ims/jodu-ims)
 SYSRUN=${{SYSRUN:-$(command -v systemd-run 2>/dev/null)}}
 if [ -x /data/data_persist/ims/jodu-ims ]; then
-  if ! netstat -tln 2>/dev/null | grep -q '\'':8781 '\'' || ! ps w | grep -q "[d]ata_persist/ims/jodu-ims"; then
+  if ! netstat -tln 2>/dev/null | grep -q ':8781 ' || ! ps w | grep -q "[d]ata_persist/ims/jodu-ims"; then
     if [ -n "$SYSRUN" ]; then
       systemctl reset-failed jodu-ims 2>/dev/null || true
       systemctl stop jodu-ims 2>/dev/null || true
-      "$SYSRUN" --unit=jodu-ims --property=Restart=always --property=RestartSec=5 /bin/sh -c '\'': > /tmp/jodu-ims.log; exec /data/data_persist/ims/jodu-ims >> /tmp/jodu-ims.log 2>&1'\'' >/dev/null 2>&1
+      "$SYSRUN" --unit=jodu-ims --property=Restart=always --property=RestartSec=5 /bin/sh -c ': > /tmp/jodu-ims.log; exec /data/data_persist/ims/jodu-ims >> /tmp/jodu-ims.log 2>&1' >/dev/null 2>&1
     else
       /data/data_persist/ims/jodu-ims >> /tmp/jodu-ims.log 2>&1 &
     fi
@@ -176,27 +223,92 @@ IMSBLK
     }} else {{
       print "BOOT_RESTORE_OK\n";
     }}
-  ' "$BR"
+EOFPERL
 fi
 
 BG=/data/data_persist/boot_guard.sh
 if [ -f "$BG" ]; then
-  /usr/bin/perl -e '
+  BG_OUT=$(/usr/bin/perl - "$BG" <<'EOFBG'
     use strict; use warnings;
     my $f = $ARGV[0];
     open my $in, "<", $f or exit 0;
     local $/; my $txt = <$in>; close $in;
+    my $orig = $txt;
+
     if ($txt !~ /:8781 /) {{
-      my $chk = "  elif [ -x /data/data_persist/ims/jodu-ims ] && ! netstat -tln 2>/dev/null | grep -q '\'':8781 '\''; then\n    NEED_RESTORE=1\n";
-      if ($txt =~ s/(^\s*fi\s*\n\s*if \[ "\$NEED_RESTORE" -eq 1 \];)/$chk$1/m) {{
-        open my $out, ">", "$f.tmp" or exit 1;
-        print $out $txt; close $out;
-        chmod 0755, "$f.tmp";
-        rename "$f.tmp", $f;
-        print "BOOT_GUARD_UPDATED\n";
-      }}
+      my $chk = "  elif [ -x /data/data_persist/ims/jodu-ims ] && ! netstat -tln 2>/dev/null | grep -q ':8781 '; then\n    NEED_RESTORE=1\n";
+      $txt =~ s/(^\s*fi\s*\n\s*if \[ "\$NEED_RESTORE" -eq 1 \];)/$chk$1/m;
     }}
-  ' "$BG"
+
+    if ($txt !~ /ata_persist\/sshd\/sshd_config/) {{
+      my $schk = "  elif ! ps w | grep -q \"[d]ata_persist/sshd/sshd_config\"; then\n    NEED_RESTORE=1\n";
+      $txt =~ s/(^\s*fi\s*\n\s*if \[ "\$NEED_RESTORE" -eq 1 \];)/$schk$1/m;
+    }}
+
+    if ($txt !~ /CLAT_HEAL/) {{
+      $txt =~ s/(^TICK=0\n)/${{1}}V4_STUCK_CNT=0\nLAST_CLAT_HEAL_UP=0\nCLAT_HEAL_TRIES=0\n/m;
+      my $clat = <<'EOFCLAT';
+      # CLAT_HEAL: Auto-recover post-powercut stuck IPv6-only PDN (router mode, no default IPv4 route / CLAT)
+      if ip route 2>/dev/null | grep -q '^default '; then
+        V4_STUCK_CNT=0
+        CLAT_HEAL_TRIES=0
+      else
+        CLAT_COND=0
+        if uci_restful -r /restful/CoreM/opmode GET 2>/dev/null | grep -q '"mode":"1"'; then
+          if uci_restful -r /restful/lte/airplane_mode GET 2>/dev/null | grep -q '"enable":"0"'; then
+            if uci_restful -r /restful/qcmap/v6_internet_info GET 2>/dev/null | grep -q '"connect_status":"0"'; then
+              V4_STAT=$(uci_restful -r /restful/qcmap/v4_internet_info GET 2>/dev/null)
+              if echo "$V4_STAT" | grep -q '"connect_status":"3"' && echo "$V4_STAT" | grep -q '"clat_capable":"0"'; then
+                CLAT_COND=1
+              fi
+            fi
+          fi
+        fi
+        if [ "$CLAT_COND" -eq 1 ]; then
+          V4_STUCK_CNT=$((V4_STUCK_CNT + 1))
+          NOW_UP=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+          [ "$NOW_UP" -eq "$NOW_UP" ] 2>/dev/null || NOW_UP=0
+          UP_DIFF=$((NOW_UP - LAST_CLAT_HEAL_UP))
+          CAN_HEAL=0
+          [ "$LAST_CLAT_HEAL_UP" -eq 0 ] && CAN_HEAL=1
+          [ "$UP_DIFF" -ge 600 ] && CAN_HEAL=1
+          if [ "$V4_STUCK_CNT" -ge 3 ] && [ "$CLAT_HEAL_TRIES" -lt 3 ] && [ "$CAN_HEAL" -eq 1 ]; then
+            echo "$(date) [up=${{NOW_UP}}s try=$((CLAT_HEAL_TRIES + 1))] Stuck IPv6-only/no-CLAT detected; cycling airplane_mode" >> /tmp/clat_heal.log
+            uci_restful -r /restful/lte/airplane_mode PUT '{{"enable":"1"}}' >/dev/null 2>&1
+            sleep 4
+            uci_restful -r /restful/lte/airplane_mode PUT '{{"enable":"0"}}' >/dev/null 2>&1
+            LAST_CLAT_HEAL_UP="$NOW_UP"
+            CLAT_HEAL_TRIES=$((CLAT_HEAL_TRIES + 1))
+            V4_STUCK_CNT=0
+          fi
+        else
+          V4_STUCK_CNT=0
+        fi
+      fi
+EOFCLAT
+      $txt =~ s/(^\s*uci_restful -r \/restful\/engtool\/ssh_enb PUT '\{{"enable":"1"\}}' >\/dev\/null 2>&1\n\s*fi\n)/$1$clat/m;
+    }}
+
+    if ($txt ne $orig) {{
+      open my $out, ">", "$f.tmp" or exit 1;
+      print $out $txt; close $out;
+      chmod 0755, "$f.tmp";
+      rename "$f.tmp", $f;
+      print "BOOT_GUARD_UPDATED\n";
+    }} else {{
+      print "BOOT_GUARD_OK\n";
+    }}
+EOFBG
+)
+  printf '%s\n' "$BG_OUT"
+  if printf '%s\n' "$BG_OUT" | grep -q "BOOT_GUARD_UPDATED"; then
+    SETSID=$(command -v setsid 2>/dev/null || true)
+    if [ -n "$SETSID" ] && [ -f /tmp/boot_guard.pid ]; then
+      OLDPID=$(cat /tmp/boot_guard.pid 2>/dev/null || true)
+      [ -n "$OLDPID" ] && kill "$OLDPID" 2>/dev/null || true
+      "$SETSID" /bin/sh "$BG" </dev/null >/dev/null 2>&1 &
+    fi
+  fi
 fi
 
 # 2. Start or restart jodu-ims now

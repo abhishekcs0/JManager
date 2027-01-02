@@ -86,7 +86,7 @@ Make sure your PC is connected to the ODU's LAN (`192.168.225.1` default):
 ```bash
 python3 scripts/install_telnet.py --host 192.168.225.1
 ```
-*(Enter your configured Telnet `root` password when prompted. Automatically builds `dist/jmanager.cgi`, verifies SHA-256 and `perl -c` on the ODU, backs up any existing non-JManager file at `/data/lighttpd/cgi-bin/status.sh`, installs atomically, installs + starts + persists `jodu-ims` for VoWiFi Calling & SMS, and checks HTTPS connectivity.)*
+*(Enter your configured Telnet `root` password when prompted. Automatically builds `dist/jmanager.cgi`, verifies SHA-256 and `perl -c` on the ODU, backs up any existing non-JManager file at `/data/lighttpd/cgi-bin/status.sh`, installs atomically, installs + starts + persists `jodu-ims` for VoWiFi Calling & SMS — while also upgrading older toolkit `boot_restore.sh` / `boot_guard.sh` hooks with systemd Telnet/SSH supervision and post-powercut IPv4/CLAT auto-heal — and checks HTTPS connectivity.)*
 
 #### Option B: Install over USB ADB
 With USB ADB connected (`adb devices` shows your device):
